@@ -1,0 +1,63 @@
+# X website wrapper
+
+Unofficial, read-only client for X that uses your own logged-in browser session instead of the paid API.
+
+Like `notebooklm-py`, you sign in once in a real browser and the session is saved. The wrapper then opens
+X pages in that browser and reads the timeline responses X's web app requests for itself. It does not
+build requests to X's private endpoints, so there are no query IDs or signed headers to maintain.
+
+## Setup
+
+```sh
+npm install
+npm run browser:install
+npm run x -- login
+```
+
+## Command line
+
+```sh
+npm run --silent x -- bookmarks --limit 200 > bookmarks.json
+npm run --silent x -- user @nasa --limit 50
+npm run --silent x -- search "from:nasa moon" --top
+npm run --silent x -- thread https://x.com/nasa/status/123
+```
+
+Results are JSON on stdout. Errors are JSON on stderr with exit status 1. A browser window
+opens while a command runs, because X refuses headless browsers (HTTP 403 when checked on 2026-12-22).
+
+## Library
+
+```ts
+import { XClient } from 'x-website-wrapper';
+
+const x = await XClient.open();
+try {
+  const { posts, stopReason } = await x.bookmarks({ limit: 200 });
+} finally {
+  await x.close();
+}
+```
+
+`stopReason` says whether the list is complete: `end` (X reported no more posts), `limit`, `idle`
+(nothing more loaded, possibly incomplete) or `rate-limited` (partial result).
+
+## Status
+
+Tested offline with synthetic responses only. Reading a logged-in account has not been verified yet. If X uses
+a different operation name, the `CONTENT_TIMEOUT` error lists the names it did use; update them in `src/client.ts`.
+
+## Limits
+
+- X's terms prohibit automated access without permission. Your account could be limited or suspended,
+  so consider a secondary account and keep volumes low.
+- The login is stored in `~/.x-wrapper/profile` (override with `X_WRAPPER_PROFILE`). Anyone with that folder
+  can use your account. Never commit or share it.
+- One process can use a profile at a time.
+- X can change its web app at any time. A changed format fails with `RESPONSE_CHANGED`.
+- The wrapper does not retry rate limits or work around login challenges.
+
+## Development
+
+`npm test` runs offline against synthetic data. `src/parse.ts` turns responses into posts,
+`src/collect.ts` opens pages and scrolls, `src/session.ts` handles login, and `src/client.ts` is the public API.
