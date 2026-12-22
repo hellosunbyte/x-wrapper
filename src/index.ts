@@ -1,6 +1,6 @@
 export { XClient } from './client.js';
 export type { ListOptions } from './client.js';
-export { login } from './session.js';
+export { login, loginWithCookie } from './session.js';
 export type { SessionOptions } from './session.js';
 export { WrapperError } from './errors.js';
 export type { ErrorCode } from './errors.js';

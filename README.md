@@ -2,7 +2,7 @@
 
 Unofficial, read-only client for X that uses your own logged-in browser session instead of the paid API.
 
-Like `notebooklm-py`, you sign in once in a real browser and the session is saved. The wrapper then opens
+Like `notebooklm-py`, it saves a browser session once and reuses it. The wrapper then opens
 X pages in that browser and reads the timeline responses X's web app requests for itself. It does not
 build requests to X's private endpoints, so there are no query IDs or signed headers to maintain.
 
@@ -11,8 +11,14 @@ build requests to X's private endpoints, so there are no query IDs or signed hea
 ```sh
 npm install
 npm run browser:install
-npm run x -- login
+npm run x -- login --cookie
 ```
+
+`login --cookie` reuses a session from a browser where you are already signed in to X. In Chrome, open x.com, then
+Developer Tools > Application > Cookies > `https://x.com`, and copy the value of `auth_token`. The command asks for it
+without showing it. Signing out of X in that browser ends this session too.
+
+To sign in through a separate browser window instead, run `npm run x -- login`.
 
 ## Command line
 
@@ -51,6 +57,7 @@ a different operation name, the `CONTENT_TIMEOUT` error lists the names it did u
 
 - X's terms prohibit automated access without permission. Your account could be limited or suspended,
   so consider a secondary account and keep volumes low.
+- `auth_token` gives full access to your account. Do not paste it into chats, issues or command arguments.
 - The login is stored in `~/.x-wrapper/profile` (override with `X_WRAPPER_PROFILE`). Anyone with that folder
   can use your account. Never commit or share it.
 - One process can use a profile at a time.

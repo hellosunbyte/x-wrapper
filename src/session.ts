@@ -37,6 +37,26 @@ export async function isLoggedIn(context: BrowserContext): Promise<boolean> {
   return cookies.some(cookie => cookie.name === 'auth_token' && cookie.value !== '');
 }
 
+/**
+ * Saves an existing X session from the `auth_token` cookie, without visiting X.
+ * An expired token is only discovered when X is next opened.
+ */
+export async function loginWithCookie(authToken: string, options: SessionOptions = {}): Promise<void> {
+  const value = authToken.trim();
+  if (!/^[0-9a-f]{40}$/i.test(value)) { // Never echo the value: it is a full-account credential.
+    throw new WrapperError('INVALID_OPTIONS', 'login', 'auth_token must be the 40-character value of the X auth_token cookie');
+  }
+  const context = await openContext(options);
+  try {
+    await context.addCookies([{
+      name: 'auth_token', value, domain: '.x.com', path: '/', httpOnly: true, secure: true, sameSite: 'None',
+      expires: Math.floor(Date.now() / 1000) + 180 * 86_400, // Without an expiry the browser would not save it.
+    }]);
+  } finally {
+    await context.close();
+  }
+}
+
 /** Opens a visible browser and waits for the user to sign in themselves. */
 export async function login(options: Omit<SessionOptions, 'headless'> = {}, timeoutMs = 300_000): Promise<void> {
   const context = await openContext({ ...options, headless: false });
