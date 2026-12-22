@@ -1,0 +1,7 @@
+node_modules/
+dist/
+artifacts/
+profile/
+storage_state.json
+*.tsbuildinfo
+.DS_Store
