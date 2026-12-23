@@ -34,6 +34,31 @@ npm run --silent x -- thread https://x.com/nasa/status/123
 Results are JSON on stdout. Errors are JSON on stderr with exit status 1. A browser window
 opens while a command runs, because X refuses headless browsers (HTTP 403 when checked on 2026-12-22).
 
+## MCP server
+
+Lets an AI agent read X through the same saved login. Build it, then add it to Claude Code from this folder:
+
+```sh
+npm run build
+claude mcp add --scope user x -- node "$PWD/dist/mcp-cli.js"
+```
+
+Other MCP clients need the command `node` with the full path to `dist/mcp-cli.js` as its argument.
+
+| Tool | Returns |
+|---|---|
+| `get_user_posts` | Posts by one account |
+| `get_thread` | A post with its replies |
+| `get_bookmarks` | Your bookmarks |
+| `view_image` | One post image, for the agent to look at |
+
+Post lists hold image links and alt text, 20 posts by default and 100 at most. `view_image` downloads only from
+`https://pbs.twimg.com/media/`, at medium size and without your login. Calls that open X run one at a time. There is no
+search tool, because search has not worked yet (see Status).
+
+Whatever the agent reads, including your bookmarks, goes to the AI provider behind it. Posts can contain text meant to
+manipulate an agent. These tools cannot post or change anything on X, but consider what other tools that agent has.
+
 ## Library
 
 ```ts
@@ -56,6 +81,7 @@ Checked against X with a logged-in account on 2026-12-23:
 
 - `user` and `thread` return posts, and `user` was checked past the first page.
 - `bookmarks` was only checked on an account with no bookmarks, where it returns an empty list.
+- The MCP server returned posts and an image to a test client.
 - `search` has not returned posts yet. X answered `ProductDisabled ... DenySuspendedUsers` for the test account.
 
 The automated tests are offline and use synthetic responses. If X uses a different operation name, the `CONTENT_TIMEOUT` error lists the names it did use; update them in `src/client.ts`.
@@ -74,4 +100,5 @@ The automated tests are offline and use synthetic responses. If X uses a differe
 ## Development
 
 `npm test` runs offline against synthetic data. `src/parse.ts` turns responses into posts,
-`src/collect.ts` opens pages and scrolls, `src/session.ts` handles login, and `src/client.ts` is the public API.
+`src/collect.ts` opens pages and scrolls, `src/session.ts` handles login, `src/client.ts` is the public API, `src/image.ts`
+downloads images, and `src/mcp.ts` defines the MCP tools.
