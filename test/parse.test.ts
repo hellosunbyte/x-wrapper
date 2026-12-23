@@ -8,7 +8,7 @@ test('parses a post with expanded links, media and decoded text', () => {
     text: '🚀 a &amp; b https://t.co/x https://t.co/m', // The emoji checks that positions count code points.
     extra: {
       url_entities: [{ url: 'https://t.co/x', expanded_url: 'https://example.com/$&' }],
-      media_entities2: [{ type: 'photo', indices: [27, 41], media_url_https: 'https://pbs.twimg.com/1.jpg' }],
+      media_entities2: [{ type: 'photo', indices: [27, 41], media_url_https: 'https://pbs.twimg.com/1.jpg', ext_alt_text: 'A rocket' }],
       reply_to_results: { rest_id: '0' },
     },
   })), bottomCursor]));
@@ -17,7 +17,7 @@ test('parses a post with expanded links, media and decoded text', () => {
     id: '1', url: 'https://x.com/alice/status/1', author: { handle: 'alice', name: 'Alice' },
     text: '🚀 a & b https://example.com/$&', createdAt: '2026-12-01T10:00:00.000Z', conversationId: '1', inReplyToId: '0',
     counts: { likes: 3, reposts: 2, replies: 1, quotes: 0 },
-    links: ['https://example.com/$&'], media: [{ type: 'photo', url: 'https://pbs.twimg.com/1.jpg' }],
+    links: ['https://example.com/$&'], media: [{ type: 'photo', url: 'https://pbs.twimg.com/1.jpg', altText: 'A rocket' }],
   }]);
 });
 

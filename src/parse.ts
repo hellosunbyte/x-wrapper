@@ -35,16 +35,18 @@ const decodeEntities = (text: string): string =>
 
 function parseMedia(value: unknown): Media | undefined {
   const type = at(value, 'type');
+  const altText = string(at(value, 'ext_alt_text'));
+  const alt = altText ? { altText } : {};
   if (type === 'photo') {
     const url = string(at(value, 'media_url_https'));
-    return url ? { type, url } : undefined;
+    return url ? { type, url, ...alt } : undefined;
   }
   if (type !== 'video' && type !== 'animated_gif') return undefined;
   const best = array(at(value, 'video_info', 'variants'))
     .filter(variant => at(variant, 'content_type') === 'video/mp4')
     .sort((a, b) => count(at(b, 'bitrate')) - count(at(a, 'bitrate')))[0];
   const url = string(at(best, 'url'));
-  return url ? { type, url } : undefined;
+  return url ? { type, url, ...alt } : undefined;
 }
 
 function parsePost(result: unknown, depth = 0): Post | undefined {

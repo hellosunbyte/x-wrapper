@@ -1,4 +1,4 @@
-export type Media = { type: 'photo' | 'video' | 'animated_gif'; url: string };
+export type Media = { type: 'photo' | 'video' | 'animated_gif'; url: string; altText?: string };
 
 export type Post = {
   id: string;
