@@ -12,7 +12,6 @@ export type Post = {
   links: string[];
   media: Media[];
   quoted?: Post;
-  repostOf?: Post;
 };
 
 /**

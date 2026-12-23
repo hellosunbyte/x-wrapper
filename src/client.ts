@@ -17,14 +17,14 @@ function parseLimit(limit = DEFAULT_LIMIT): number {
 }
 
 export function bookmarksRequest(options: ListOptions = {}): TimelineRequest {
-  return { url: 'https://x.com/i/bookmarks', operation: 'Bookmarks', limit: parseLimit(options.limit) };
+  return { url: 'https://x.com/i/bookmarks', operation: 'BookmarkTimeline', limit: parseLimit(options.limit) };
 }
 
 export function userRequest(handle: string, options: ListOptions = {}): TimelineRequest {
   const name = handle.replace(/^@/, '');
   if (!/^\w{1,15}$/.test(name)) throw invalid('handle must be an X username, such as @nasa');
   return {
-    url: `https://x.com/${name}`, operation: 'UserTweets', limit: parseLimit(options.limit),
+    url: `https://x.com/${name}`, operation: 'UserOriginalsTimeline', limit: parseLimit(options.limit),
     keep: post => post.author.handle.toLowerCase() === name.toLowerCase(),
   };
 }
@@ -32,7 +32,7 @@ export function userRequest(handle: string, options: ListOptions = {}): Timeline
 export function searchRequest(query: string, options: ListOptions & { sort?: 'latest' | 'top' } = {}): TimelineRequest {
   if (!query.trim()) throw invalid('search query must not be empty');
   const params = new URLSearchParams({ q: query, src: 'typed_query', ...(options.sort === 'top' ? {} : { f: 'live' }) });
-  return { url: `https://x.com/search?${params}`, operation: 'SearchTimeline', limit: parseLimit(options.limit) };
+  return { url: `https://x.com/search?${params}`, operation: 'SearchByRawQuery', limit: parseLimit(options.limit) };
 }
 
 export function threadRequest(idOrUrl: string, options: ListOptions = {}): TimelineRequest {

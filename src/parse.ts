@@ -50,54 +50,74 @@ function parseMedia(value: unknown): Media | undefined {
 function parsePost(result: unknown, depth = 0): Post | undefined {
   // Posts with limited visibility wrap the real post one level down.
   const tweet = at(result, '__typename') === 'TweetWithVisibilityResults' ? at(result, 'tweet') : result;
-  const legacy = at(tweet, 'legacy');
-  const user = at(tweet, 'core', 'user_results', 'result');
-  // X has served user names under both `core` and `legacy`.
-  const handle = string(at(user, 'core', 'screen_name')) ?? string(at(user, 'legacy', 'screen_name'));
+  const user = at(tweet, 'core', 'user_results', 'result', 'core');
+  const handle = string(at(user, 'screen_name'));
   const id = string(at(tweet, 'rest_id'));
-  const created = new Date(string(at(legacy, 'created_at')) ?? NaN);
+  const created = new Date(count(at(tweet, 'details', 'created_at_ms')) || NaN);
+  const fullText = at(tweet, 'details', 'full_text');
   const note = at(tweet, 'note_tweet', 'note_tweet_results', 'result');
-  const rawText = string(at(note, 'text')) ?? at(legacy, 'full_text');
-  if (!id || !handle || typeof rawText !== 'string' || Number.isNaN(created.getTime())) return undefined;
+  if (!id || !handle || typeof fullText !== 'string' || Number.isNaN(created.getTime())) return undefined;
 
-  let text = rawText;
+  let text = string(at(note, 'text')) ?? fullText;
   const links: string[] = [];
-  for (const link of [...array(at(note, 'entity_set', 'urls')), ...array(at(legacy, 'entities', 'urls'))]) {
+  for (const link of [...array(at(note, 'entity_set', 'urls')), ...array(at(tweet, 'url_entities'))]) {
     const short = string(at(link, 'url'));
     const expanded = string(at(link, 'expanded_url'));
     if (!short || !expanded) continue;
     text = text.replaceAll(short, () => expanded);
     if (!links.includes(expanded)) links.push(expanded);
   }
-  const mediaItems = array(at(legacy, 'extended_entities', 'media'));
+  const mediaItems = array(at(tweet, 'media_entities2'));
   for (const item of mediaItems) {
-    const short = string(at(item, 'url'));
-    if (short) text = text.replaceAll(short, '');
+    // Media links are only located by position, counted in code points.
+    const [start, end] = array(at(item, 'indices'));
+    if (typeof start !== 'number' || typeof end !== 'number') continue;
+    const short = [...fullText].slice(start, end).join('');
+    if (/^https:\/\/t\.co\/\w+$/.test(short)) text = text.replaceAll(short, '');
   }
 
-  const conversationId = string(at(legacy, 'conversation_id_str'));
-  const inReplyToId = string(at(legacy, 'in_reply_to_status_id_str'));
-  const quoted = depth < 2 ? parsePost(at(tweet, 'quoted_status_result', 'result'), depth + 1) : undefined;
-  const repostOf = depth < 2 ? parsePost(at(legacy, 'retweeted_status_result', 'result'), depth + 1) : undefined;
+  const conversationId = string(at(tweet, 'legacy', 'conversation_id_str'));
+  const inReplyToId = string(at(tweet, 'reply_to_results', 'rest_id'));
+  const quoted = depth < 2 ? parsePost(at(tweet, 'quoted_tweet_results', 'result'), depth + 1) : undefined;
   return {
     id,
     url: `https://x.com/${handle}/status/${id}`,
-    author: { handle, name: string(at(user, 'core', 'name')) ?? string(at(user, 'legacy', 'name')) ?? handle },
+    author: { handle, name: string(at(user, 'name')) ?? handle },
     text: decodeEntities(text).trim(),
     createdAt: created.toISOString(),
     ...(conversationId ? { conversationId } : {}),
     ...(inReplyToId ? { inReplyToId } : {}),
     counts: {
-      likes: count(at(legacy, 'favorite_count')),
-      reposts: count(at(legacy, 'retweet_count')),
-      replies: count(at(legacy, 'reply_count')),
-      quotes: count(at(legacy, 'quote_count')),
+      likes: count(at(tweet, 'counts', 'favorite_count')),
+      reposts: count(at(tweet, 'counts', 'retweet_count')),
+      replies: count(at(tweet, 'counts', 'reply_count')),
+      quotes: count(at(tweet, 'counts', 'quote_count')),
     },
     links,
     media: mediaItems.map(parseMedia).filter(item => item !== undefined),
     ...(quoted ? { quoted } : {}),
-    ...(repostOf ? { repostOf } : {}),
   };
+}
+
+/**
+ * Reads the responses X embeds in a page's HTML, by operation name. The first page of a timeline
+ * arrives this way. They are JSON inside script string literals, which are decoded and never run.
+ */
+export function embeddedResponses(html: string): { operation: string; body: unknown }[] {
+  const literal = String.raw`"(?:[^"\\]+|\\.)*"`;
+  const names = new Map<string, string>();
+  for (const [, id, name] of html.matchAll(new RegExp(`\\{kind:0,requestId:(\\d+),key:${literal},name:"(\\w+)"`, 'g'))) names.set(id!, name!);
+  const responses: { operation: string; body: unknown }[] = [];
+  for (const [, id, value] of html.matchAll(new RegExp(`\\{kind:1,requestId:(\\d+),key:${literal},result:\\$R\\[\\d+\\]=\\{kind:0,value:(${literal})`, 'g'))) {
+    const operation = names.get(id!);
+    if (!operation) continue;
+    // JavaScript allows \x3C where JSON needs \u003C. Other escapes are matched whole so they stay as they are.
+    const json = value!.replace(/\\(?:x([0-9a-f]{2})|.)/gi, (escape, hex?: string) => (hex ? `\\u00${hex}` : escape));
+    try { responses.push({ operation, body: JSON.parse(JSON.parse(json) as string) }); } catch (cause) {
+      throw new WrapperError('RESPONSE_CHANGED', 'parse', `X embedded ${operation} in a format this wrapper does not recognise`, { cause });
+    }
+  }
+  return responses;
 }
 
 /** Parses one timeline response from X's web app into posts, skipping ads and deleted posts. */
@@ -114,7 +134,7 @@ export function parseTimeline(body: unknown): TimelinePage {
   let hasMore = false;
   let terminated = false;
   const addItem = (item: unknown) => {
-    const type = at(item, 'cursorType');
+    const type = at(item, 'cursor_type');
     if (type === 'Bottom' || type === 'ShowMoreThreads') hasMore = true;
     const result = at(item, 'tweet_results', 'result');
     if (!result || at(item, 'promotedMetadata') || at(result, '__typename') === 'TweetTombstone') return;
@@ -130,7 +150,7 @@ export function parseTimeline(body: unknown): TimelinePage {
   };
 
   for (const instruction of instructions) {
-    if (instruction.type === 'TimelineTerminateTimeline' && instruction.direction !== 'Top') terminated = true;
+    if (instruction.__typename === 'TimelineTerminateTimeline' && instruction.direction !== 'Top') terminated = true;
     if (instruction.entry) addEntry(instruction.entry);
     for (const entry of array(instruction.entries)) addEntry(entry);
     for (const child of array(instruction.moduleItems)) addItem(at(child, 'item', 'itemContent'));

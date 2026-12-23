@@ -1,6 +1,6 @@
 import type { BrowserContext, Response } from 'playwright';
 import { WrapperError } from './errors.js';
-import { parseTimeline, type TimelinePage } from './parse.js';
+import { embeddedResponses, parseTimeline, type TimelinePage } from './parse.js';
 import type { Post, PostList } from './types.js';
 
 export type TimelineRequest = {
@@ -35,12 +35,12 @@ async function readPage(response: Response): Promise<TimelinePage> {
 }
 
 /**
- * Opens a page of the X web app and reads the timeline responses the app itself requests,
- * scrolling for more. It never builds or replays requests to X's private endpoints.
+ * Opens a page of the X web app and reads the timeline embedded in it, then the timeline responses
+ * the app itself requests while scrolling. It never builds or replays requests to X's private endpoints.
  */
 export async function collectTimeline(context: BrowserContext, request: TimelineRequest, timing: Timing = DEFAULT_TIMING): Promise<PostList> {
   const page = await context.newPage();
-  const queue: Response[] = [];
+  const queue: (() => Promise<TimelinePage>)[] = [];
   const operations = new Set<string>();
   let wake: (() => void) | undefined;
   page.on('response', response => {
@@ -48,10 +48,10 @@ export async function collectTimeline(context: BrowserContext, request: Timeline
     if (!operation || response.request().method() === 'OPTIONS') return;
     operations.add(operation);
     if (operation !== request.operation) return;
-    queue.push(response);
+    queue.push(() => readPage(response));
     wake?.();
   });
-  const next = async (timeoutMs: number): Promise<Response | undefined> => {
+  const next = async (timeoutMs: number): Promise<(() => Promise<TimelinePage>) | undefined> => {
     if (queue.length === 0) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await new Promise<void>(resolve => { wake = resolve; timer = setTimeout(resolve, timeoutMs); });
@@ -70,20 +70,28 @@ export async function collectTimeline(context: BrowserContext, request: Timeline
 
   try {
     let status: number | undefined;
+    let html = '';
     try {
-      status = (await page.goto(request.url, { waitUntil: 'domcontentloaded', timeout: 30_000 }))?.status();
+      const document = await page.goto(request.url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      status = document?.status();
+      if (document?.ok()) html = await document.text();
     } catch (cause) {
       throw new WrapperError('NAVIGATION_FAILED', 'navigate', 'Could not open the X page', { cause });
     }
     if (status === 429) throw new WrapperError('RATE_LIMITED', 'navigate', 'X rate limit reached; wait before trying again');
     if (status === 401 || status === 403) throw new WrapperError('ACCESS_BLOCKED', 'navigate', `X refused to open the page (HTTP ${status})`);
 
+    for (const { operation, body } of embeddedResponses(html)) {
+      operations.add(operation);
+      if (operation === request.operation) queue.unshift(async () => parseTimeline(body));
+    }
+
     const posts = new Map<string, Post>();
     let pages = 0;
     let idle = 0;
     while (true) {
-      const response = await next(pages === 0 ? timing.firstPageMs : timing.nextPageMs);
-      if (!response) {
+      const read = await next(pages === 0 ? timing.firstPageMs : timing.nextPageMs);
+      if (!read) {
         if (pages === 0) {
           if (/\/(login|i\/flow\/login)/.test(new URL(page.url()).pathname)) {
             throw new WrapperError('NOT_LOGGED_IN', 'navigate', 'X asked for a login; run the login command again');
@@ -98,7 +106,7 @@ export async function collectTimeline(context: BrowserContext, request: Timeline
       }
 
       let result: TimelinePage;
-      try { result = await readPage(response); } catch (error) {
+      try { result = await read(); } catch (error) {
         // Keep what was already collected; the caller sees why it stopped.
         if (error instanceof WrapperError && error.code === 'RATE_LIMITED' && posts.size > 0) {
           return { posts: [...posts.values()], stopReason: 'rate-limited' };

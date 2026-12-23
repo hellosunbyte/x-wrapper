@@ -3,8 +3,8 @@
 Unofficial, read-only client for X that uses your own logged-in browser session instead of the paid API.
 
 Like `notebooklm-py`, it saves a browser session once and reuses it. The wrapper then opens
-X pages in that browser and reads the timeline responses X's web app requests for itself. It does not
-build requests to X's private endpoints, so there are no query IDs or signed headers to maintain.
+X pages in that browser and reads the posts embedded in the page, then the timeline responses X's web app
+requests for itself while scrolling. It does not build requests to X's private endpoints, so there are no query IDs or signed headers to maintain.
 
 ## Setup
 
@@ -29,6 +29,8 @@ npm run --silent x -- search "from:nasa moon" --top
 npm run --silent x -- thread https://x.com/nasa/status/123
 ```
 
+`user` lists the account's own posts, without replies to others or reposts.
+
 Results are JSON on stdout. Errors are JSON on stderr with exit status 1. A browser window
 opens while a command runs, because X refuses headless browsers (HTTP 403 when checked on 2026-12-22).
 
@@ -50,8 +52,13 @@ try {
 
 ## Status
 
-Tested offline with synthetic responses only. Reading a logged-in account has not been verified yet. If X uses
-a different operation name, the `CONTENT_TIMEOUT` error lists the names it did use; update them in `src/client.ts`.
+Checked against X with a logged-in account on 2026-12-23:
+
+- `user` and `thread` return posts, and `user` was checked past the first page.
+- `bookmarks` was only checked on an account with no bookmarks, where it returns an empty list.
+- `search` has not returned posts yet. X answered `ProductDisabled ... DenySuspendedUsers` for the test account.
+
+The automated tests are offline and use synthetic responses. If X uses a different operation name, the `CONTENT_TIMEOUT` error lists the names it did use; update them in `src/client.ts`.
 
 ## Limits
 

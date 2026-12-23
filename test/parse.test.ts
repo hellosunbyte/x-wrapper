@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseTimeline } from '../src/parse.js';
-import { bottomCursor, entry, timeline, tweet } from './helpers.js';
+import { embeddedResponses, parseTimeline } from '../src/parse.js';
+import { bottomCursor, embedded, entry, timeline, tweet } from './helpers.js';
 
 test('parses a post with expanded links, media and decoded text', () => {
   const { posts, hasMore } = parseTimeline(timeline([entry(tweet('1', {
-    text: 'a &amp; b https://t.co/x https://t.co/m',
-    legacy: {
-      entities: { urls: [{ url: 'https://t.co/x', expanded_url: 'https://example.com/$&' }] },
-      extended_entities: { media: [{ type: 'photo', url: 'https://t.co/m', media_url_https: 'https://pbs.twimg.com/1.jpg' }] },
+    text: '🚀 a &amp; b https://t.co/x https://t.co/m', // The emoji checks that positions count code points.
+    extra: {
+      url_entities: [{ url: 'https://t.co/x', expanded_url: 'https://example.com/$&' }],
+      media_entities2: [{ type: 'photo', indices: [27, 41], media_url_https: 'https://pbs.twimg.com/1.jpg' }],
+      reply_to_results: { rest_id: '0' },
     },
   })), bottomCursor]));
   assert.equal(hasMore, true);
   assert.deepEqual(posts, [{
     id: '1', url: 'https://x.com/alice/status/1', author: { handle: 'alice', name: 'Alice' },
-    text: 'a & b https://example.com/$&', createdAt: '2026-12-01T10:00:00.000Z', conversationId: '1',
+    text: '🚀 a & b https://example.com/$&', createdAt: '2026-12-01T10:00:00.000Z', conversationId: '1', inReplyToId: '0',
     counts: { likes: 3, reposts: 2, replies: 1, quotes: 0 },
     links: ['https://example.com/$&'], media: [{ type: 'photo', url: 'https://pbs.twimg.com/1.jpg' }],
   }]);
@@ -26,19 +27,22 @@ test('prefers full long-form text and unwraps limited-visibility posts', () => {
   assert.equal(posts[0]?.text, 'the whole long post');
 });
 
-test('includes quoted and reposted posts', () => {
+test('includes quoted posts', () => {
   const { posts } = parseTimeline(timeline([
-    entry(tweet('3', { extra: { quoted_status_result: { result: tweet('30', { handle: 'bob' }) } } })),
-    entry(tweet('4', { legacy: { retweeted_status_result: { result: tweet('40', { handle: 'carol' }) } } })),
+    entry(tweet('3', { extra: { quoted_tweet_results: { result: tweet('30', { handle: 'bob' }) } } })),
   ]));
   assert.equal(posts[0]?.quoted?.author.handle, 'bob');
-  assert.equal(posts[1]?.repostOf?.id, '40');
 });
 
-test('reads conversation modules and the older user layout', () => {
-  const old = { ...tweet('5'), core: { user_results: { result: { legacy: { screen_name: 'dave', name: 'Dave' } } } } };
-  const { posts } = parseTimeline(timeline([{ content: { items: [{ item: { itemContent: { tweet_results: { result: old } } } }] } }]));
-  assert.equal(posts[0]?.author.handle, 'dave');
+test('reads conversation modules', () => {
+  const { posts } = parseTimeline(timeline([{ content: { items: [{ item: { itemContent: { tweet_results: { result: tweet('5') } } } }] } }]));
+  assert.equal(posts[0]?.id, '5');
+});
+
+test('reads responses embedded in a page without running them', () => {
+  const body = timeline([entry(tweet('8', { text: 'a "quoted" \\x3C </script> \u2028 line' }))]);
+  assert.deepEqual(embeddedResponses(`<html>${embedded('BookmarkTimeline', body)}</html>`), [{ operation: 'BookmarkTimeline', body }]);
+  assert.deepEqual(embeddedResponses('<html></html>'), []);
 });
 
 test('skips ads and deleted posts', () => {
